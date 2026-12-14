@@ -9,7 +9,10 @@ class User extends Authenticatable
 {
     use Notifiable;
 
-    protected $fillable = ['prenom', 'nom', 'email', 'telephone', 'role', 'departement_id', 'password', 'actif', 'avatar'];
+    protected $fillable = [
+        'prenom', 'nom', 'email', 'telephone', 'role', 'departement_id',
+        'password', 'actif', 'avatar', 'signature_path', 'signature_hash',
+    ];
 
     protected $hidden = ['password', 'remember_token', 'two_factor_secret'];
 

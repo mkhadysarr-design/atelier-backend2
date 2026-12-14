@@ -30,6 +30,13 @@ class Etudiant extends Model
         return $this->hasMany(Note::class);
     }
 
+    public function modules()
+    {
+        return $this->belongsToMany(Module::class, 'etudiant_module')
+            ->withPivot('annee_academique_id')
+            ->withTimestamps();
+    }
+
     public function getNomCompletAttribute(): string
     {
         return $this->prenom.' '.mb_strtoupper($this->nom);

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\AnneeAcademique;
-use App\Models\Etudiant;
 use App\Models\FeuilleNote;
 use App\Models\Module;
 use App\Models\Note;
@@ -39,20 +38,32 @@ class NoteController extends Controller
         $annee = AnneeAcademique::courante();
         $lignes = collect();
         $feuilles = collect();
+        $feuilleActive = null;
 
         if ($module) {
             abort_unless($annee, 409, 'Aucune année académique n’est configurée.');
 
             $notes = Note::where('module_id', $module->id)->where('annee_academique_id', $annee->id)
                 ->where('session', $session)->get()->keyBy('etudiant_id');
-            $lignes = $module->etudiants()
-                ->where('annee_academique_id', $annee->id)
-                ->get()->map(fn ($e) => ['etudiant' => $e, 'note' => $notes->get($e->id)]);
             $feuilles = FeuilleNote::where('module_id', $module->id)
                 ->where('annee_academique_id', $annee->id)->latest()->get();
+
+            $feuilleId = $request->integer('feuille');
+            $feuilleActive = $feuilleId ? $feuilles->firstWhere('id', $feuilleId) : $feuilles->first();
+            $ocrParEtudiant = collect($feuilleActive?->donnees_ocr['lignes'] ?? [])
+                ->filter(fn ($l) => ! empty($l['etudiant_id']))
+                ->keyBy('etudiant_id');
+
+            $lignes = $module->etudiants((int) $annee->id)
+                ->where('etudiants.annee_academique_id', $annee->id)
+                ->get()->map(fn ($e) => [
+                    'etudiant' => $e,
+                    'note' => $notes->get($e->id),
+                    'ocr' => $ocrParEtudiant->get($e->id),
+                ]);
         }
 
-        return view('notes.index', compact('modules', 'module', 'session', 'lignes', 'feuilles'));
+        return view('notes.index', compact('modules', 'module', 'session', 'lignes', 'feuilles', 'feuilleActive'));
     }
 
     public function store(Request $request)
@@ -60,19 +71,7 @@ class NoteController extends Controller
         $request->validate([
             'module_id' => 'required|exists:modules,id',
             'session' => 'required|in:normale,rattrapage',
-            'action' => 'required|in:brouillon,soumettre',
-            'notes' => 'sometimes|array',
-            'notes.*' => 'array',
-            'notes.*.devoir' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
-            'notes.*.tp' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
-            'notes.*.cc' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
-            'notes.*.examen' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
-            'feuille_note_id' => 'nullable|exists:feuilles_notes,id',
-        ], [
-            'notes.*.*.max' => 'Une note ne peut pas dépasser 20.',
-            'notes.*.*.min' => 'Une note ne peut pas être négative.',
-            'notes.*.*.numeric' => 'Les notes doivent être des nombres.',
-            'notes.*.*.decimal' => 'Une note ne peut pas avoir plus de deux décimales.',
+            'delete_note_id' => 'nullable|integer|exists:notes,id',
         ]);
 
         $module = Module::with('semestre')->whereKey($request->module_id)
@@ -88,12 +87,54 @@ class NoteController extends Controller
             throw ValidationException::withMessages(['annee_academique_id' => 'Aucune année académique n’est configurée.']);
         }
 
+        if ($request->filled('delete_note_id')) {
+            $note = Note::whereKey($request->integer('delete_note_id'))
+                ->where('module_id', $module->id)
+                ->where('annee_academique_id', $annee->id)
+                ->where('session', $request->session)
+                ->firstOrFail();
+
+            if (! $note->modifiable()) {
+                return back()->with('erreur', 'Seules les notes en brouillon ou rejetées peuvent être supprimées.');
+            }
+
+            DB::transaction(function () use ($note) {
+                $feuilleId = $note->feuille_note_id;
+                Audit::log('suppression_note', $note, $note->toArray());
+                $note->delete();
+
+                if ($feuilleId) {
+                    FeuilleNote::synchroniserStatut((int) $feuilleId);
+                }
+            });
+
+            return redirect()->route('notes.index', ['module_id' => $module->id, 'session' => $request->session])
+                ->with('success', "La note de {$note->etudiant?->nom_complet} a été supprimée.");
+        }
+
+        $request->validate([
+            'action' => 'required|in:brouillon,soumettre',
+            'notes' => 'sometimes|array',
+            'notes.*' => 'array',
+            'notes.*.devoir' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
+            'notes.*.tp' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
+            'notes.*.cc' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
+            'notes.*.examen' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
+            'feuille_note_id' => 'nullable|exists:feuilles_notes,id',
+        ], [
+            'notes.*.*.max' => 'Une note ne peut pas dépasser 20.',
+            'notes.*.*.min' => 'Une note ne peut pas être négative.',
+            'notes.*.*.numeric' => 'Les notes doivent être des nombres.',
+            'notes.*.*.decimal' => 'Une note ne peut pas avoir plus de deux décimales.',
+        ]);
+
         $notesSaisies = $request->input('notes', []);
         $identifiantsEtudiants = array_values(array_unique(array_map('intval', array_keys($notesSaisies))));
-        $etudiantsAutorises = Etudiant::whereIn('id', $identifiantsEtudiants)
-            ->where('niveau_id', $module->semestre->niveau_id)
+        $etudiantsAutorises = DB::table('etudiant_module')
+            ->where('module_id', $module->id)
             ->where('annee_academique_id', $annee->id)
-            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+            ->whereIn('etudiant_id', $identifiantsEtudiants)
+            ->pluck('etudiant_id')->map(fn ($id) => (int) $id)->all();
 
         if (count($etudiantsAutorises) !== count($identifiantsEtudiants)) {
             throw ValidationException::withMessages(['notes' => 'La feuille contient un étudiant hors de ce niveau ou de cette année académique.']);

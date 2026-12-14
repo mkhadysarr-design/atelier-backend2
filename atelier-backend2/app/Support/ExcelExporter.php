@@ -14,6 +14,10 @@ class ExcelExporter
      */
     public static function genererXlsx(array $lignes, string $nomFeuille = 'Notes'): string
     {
+        if (! class_exists(ZipArchive::class)) {
+            throw new RuntimeException('L’extension PHP zip (ZipArchive) est requise pour générer un fichier XLSX. Activez extension=zip dans php.ini puis redémarrez PHP.');
+        }
+
         $cheminTemp = tempnam(sys_get_temp_dir(), 'xlsx_');
         if ($cheminTemp === false) {
             throw new RuntimeException('Impossible de créer le fichier temporaire Excel.');

@@ -6,18 +6,20 @@
 @include('exports._style')
 </head>
 <body>
-<div class="barre">{{ $bulletins->count() }} bulletin(s) — <button onclick="window.print()">🖨 Imprimer</button></div>
+@php $champs = $champs ?? ['matricule_nom', 'moyenne', 'credits', 'decision', 'detail_ue', 'classement']; @endphp
+<div class="barre">{{ $bulletins->count() }} bulletin(s) — <button onclick="window.print()">🖨 Imprimer / PDF</button></div>
 @foreach($bulletins as $b)
 <div class="page">
     @include('exports._entete')
     <h1>BULLETIN DE NOTES</h1>
-    <p class="sous-titre">{{ $semestre->libelle }} ({{ $semestre->code }}) — Session normale</p>
+    <p class="sous-titre">{{ $semestre->libelle }} ({{ $semestre->code }}) — Session {{ $session ?? 'normale' }}</p>
 
     <table class="infos">
         <tr><td><b>Nom et prénom :</b> {{ $b['etudiant']->nom_complet }}</td><td><b>Matricule :</b> {{ $b['etudiant']->matricule }}</td></tr>
         <tr><td><b>Niveau :</b> {{ $semestre->niveau->libelle }}</td><td><b>Date de naissance :</b> {{ $b['etudiant']->date_naissance?->format('d/m/Y') ?? '—' }}</td></tr>
     </table>
 
+    @if(in_array('detail_ue', $champs, true))
     <table>
         <thead>
             <tr><th>Code</th><th>Module</th><th class="c">Coef.</th><th class="c">Crédits</th><th class="c">CC</th><th class="c">Examen</th><th class="c">Moyenne /20</th><th class="c">Crédits obtenus</th><th>Résultat</th></tr>
@@ -42,13 +44,22 @@
         @endforeach
         </tbody>
     </table>
+    @endif
 
     <div class="resultat">
-        <div>Moyenne du semestre<b class="{{ $b['moyenne'] !== null && $b['moyenne'] < 10 ? 'rouge' : '' }}">{{ $b['moyenne'] !== null ? number_format($b['moyenne'], 2, ',', '').' / 20' : '—' }}</b></div>
-        <div>Crédits obtenus<b>{{ $b['credits'] }} / {{ $b['credits_total'] }}</b></div>
-        <div>Rang<b>{{ $b['rang'] ? $b['rang'].($b['rang'] == 1 ? 'er' : 'e').' / '.$b['effectif'] : '—' }}</b></div>
+        @if(in_array('moyenne', $champs, true))
+            <div>Moyenne du semestre<b class="{{ $b['moyenne'] !== null && $b['moyenne'] < 10 ? 'rouge' : '' }}">{{ $b['moyenne'] !== null ? number_format($b['moyenne'], 2, ',', '').' / 20' : '—' }}</b></div>
+        @endif
+        @if(in_array('credits', $champs, true))
+            <div>Crédits obtenus<b>{{ $b['credits'] }} / {{ $b['credits_total'] }}</b></div>
+        @endif
+        @if(in_array('classement', $champs, true))
+            <div>Rang<b>{{ $b['rang'] ? $b['rang'].($b['rang'] == 1 ? 'er' : 'e').' / '.$b['effectif'] : '—' }}</b></div>
+        @endif
         <div>Mention<b>{{ $b['mention'] }}</b></div>
-        <div>Décision du jury<b class="{{ $b['decision'] === 'Ajourné(e)' ? 'rouge' : '' }}">{{ $b['decision'] }}</b></div>
+        @if(in_array('decision', $champs, true))
+            <div>Décision du jury<b class="{{ $b['decision'] === 'Ajourné(e)' ? 'rouge' : '' }}">{{ $b['decision'] }}</b></div>
+        @endif
     </div>
 
     <div class="signatures">

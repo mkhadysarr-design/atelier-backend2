@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\AnalyseIaController;
+use App\Http\Controllers\ArchiveController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\EtudiantController;
@@ -9,6 +11,7 @@ use App\Http\Controllers\JournalController;
 use App\Http\Controllers\NoteController;
 use App\Http\Controllers\OrganisationController;
 use App\Http\Controllers\ParametresController;
+use App\Http\Controllers\PortailScolariteController;
 use App\Http\Controllers\RechercheController;
 use App\Http\Controllers\UtilisateurController;
 use App\Http\Controllers\ValidationController;
@@ -32,22 +35,26 @@ Route::middleware(['auth', 'actif'])->group(function () {
         Route::resource('etudiants', EtudiantController::class);
     });
 
-    // Profil, avatar, 2FA et sessions
+    // Profil, avatar, signature, 2FA, sessions et export RGPD
     Route::get('/parametres', [ParametresController::class, 'edit'])->name('parametres');
     Route::put('/parametres', [ParametresController::class, 'update'])->name('parametres.update');
     Route::put('/parametres/mot-de-passe', [ParametresController::class, 'motDePasse'])->name('parametres.password');
     Route::post('/parametres/avatar', [ParametresController::class, 'avatar'])->name('parametres.avatar');
     Route::get('/parametres/avatar/{utilisateur}', [ParametresController::class, 'afficherAvatar'])->name('parametres.avatar.show');
+    Route::post('/parametres/signature', [ParametresController::class, 'signature'])->name('parametres.signature');
+    Route::get('/parametres/signature/{utilisateur}', [ParametresController::class, 'afficherSignature'])->name('parametres.signature.show');
     Route::put('/parametres/2fa', [ParametresController::class, 'twoFactor'])->name('parametres.2fa');
     Route::delete('/parametres/sessions', [ParametresController::class, 'deconnecterSessions'])->name('parametres.sessions');
+    Route::get('/parametres/rgpd/exporter', [ParametresController::class, 'exporterDonneesRgpd'])->name('parametres.rgpd');
 
-    // Organisation académique & documents associés
+    // Organisation académique, années académiques & documents associés
     Route::middleware('role:administrateur,scolarite,chef_filiere')->group(function () {
         Route::get('/organisation', [OrganisationController::class, 'index'])->name('organisation.index');
         Route::post('/organisation/modules', [OrganisationController::class, 'storeModule'])->name('organisation.modules.store');
         Route::post('/organisation/modules/importer-csv', [OrganisationController::class, 'importerCsv'])->name('organisation.modules.import_csv');
         Route::get('/organisation/modules/{module}/modifier', [OrganisationController::class, 'editModule'])->name('organisation.modules.edit');
         Route::put('/organisation/modules/{module}', [OrganisationController::class, 'updateModule'])->name('organisation.modules.update');
+        Route::patch('/organisation/modules/{module}/cloturer', [OrganisationController::class, 'cloturerModule'])->name('organisation.modules.cloturer');
         Route::delete('/organisation/modules/{module}', [OrganisationController::class, 'destroyModule'])->name('organisation.modules.destroy');
         Route::post('/organisation/documents', [OrganisationController::class, 'storeDocument'])->name('organisation.documents.store');
         Route::get('/organisation/documents/{document}', [OrganisationController::class, 'downloadDocument'])->name('organisation.documents.download');
@@ -65,17 +72,31 @@ Route::middleware(['auth', 'actif'])->group(function () {
         Route::delete('/organisation/{type}/{id}', [OrganisationController::class, 'destroyElement'])
             ->whereIn('type', ['departement', 'filiere', 'niveau', 'semestre'])
             ->whereNumber('id')->name('organisation.destroy');
+
+        Route::post('/organisation/annees', [OrganisationController::class, 'storeAnnee'])->name('organisation.annees.store');
+        Route::patch('/organisation/annees/{annee}/activer', [OrganisationController::class, 'activerAnnee'])->name('organisation.annees.activer');
+        Route::patch('/organisation/annees/{annee}/archiver', [OrganisationController::class, 'archiverAnnee'])->name('organisation.annees.archiver');
+
+        // Portail Scolarité / Département
+        Route::get('/scolarite', PortailScolariteController::class)->name('scolarite.index');
+
+        // Archives par année académique
+        Route::get('/archives', [ArchiveController::class, 'index'])->name('archives.index');
     });
 
-    // Consultation des scans et des notes selon le périmètre du compte.
+    // Consultation des scans, assistant OCR et des notes selon le périmètre du compte.
     Route::middleware('role:administrateur,enseignant,scolarite,chef_filiere')->group(function () {
         Route::get('/importation', [ImportationController::class, 'index'])->name('importation.index');
+        Route::get('/importation/{feuille}/ocr', [ImportationController::class, 'assistantOcr'])->name('importation.ocr.assistant');
         Route::get('/notes', [NoteController::class, 'index'])->name('notes.index');
         Route::get('/importation/{feuille}/fichier', [ImportationController::class, 'fichier'])->name('importation.fichier');
+        Route::get('/analyses-ia', AnalyseIaController::class)->name('analyses.index');
     });
     Route::middleware('role:enseignant,scolarite')->group(function () {
         Route::post('/importation', [ImportationController::class, 'store'])->name('importation.store');
         Route::post('/importation/{feuille}/ocr', [ImportationController::class, 'ocr'])->name('importation.ocr');
+        Route::post('/importation/{feuille}/analyser', [ImportationController::class, 'analyserOcr'])->name('importation.ocr.analyser');
+        Route::post('/importation/{feuille}/appliquer', [ImportationController::class, 'appliquerOcr'])->name('importation.ocr.appliquer');
         Route::delete('/importation/{feuille}', [ImportationController::class, 'destroy'])->name('importation.destroy');
         Route::post('/notes', [NoteController::class, 'store'])->name('notes.store');
     });
@@ -98,13 +119,24 @@ Route::middleware(['auth', 'actif'])->group(function () {
         Route::get('/exports/xlsx', [ExportController::class, 'xlsx'])->name('exports.xlsx');
     });
 
-    // Administration
+    // RGPD étudiants (Admin & Scolarité)
+    Route::middleware('role:administrateur,scolarite')->group(function () {
+        Route::get('/archives/rgpd/etudiants/{etudiant}', [ArchiveController::class, 'exporterEtudiantRgpd'])->name('archives.rgpd.etudiant');
+        Route::post('/archives/rgpd/etudiants/{etudiant}/anonymiser', [ArchiveController::class, 'anonymiserEtudiantRgpd'])->name('archives.rgpd.anonymiser');
+    });
+
+    // Administration (Audit, Utilisateurs, Sauvegardes chiffrées & Rétention)
     Route::middleware('role:administrateur')->group(function () {
         Route::get('/journal', [JournalController::class, 'index'])->name('journal.index');
+        Route::get('/journal/csv', [JournalController::class, 'exportCsv'])->name('journal.csv');
         Route::get('/utilisateurs', [UtilisateurController::class, 'index'])->name('utilisateurs.index');
         Route::post('/utilisateurs', [UtilisateurController::class, 'store'])->name('utilisateurs.store');
         Route::get('/utilisateurs/{utilisateur}/modifier', [UtilisateurController::class, 'edit'])->name('utilisateurs.edit');
         Route::put('/utilisateurs/{utilisateur}', [UtilisateurController::class, 'update'])->name('utilisateurs.update');
         Route::patch('/utilisateurs/{utilisateur}/basculer', [UtilisateurController::class, 'basculer'])->name('utilisateurs.basculer');
+
+        Route::post('/archives/sauvegardes', [ArchiveController::class, 'creerSauvegarde'])->name('archives.sauvegardes.creer');
+        Route::get('/archives/sauvegardes/{id}/telecharger', [ArchiveController::class, 'telechargerSauvegarde'])->name('archives.sauvegardes.telecharger');
+        Route::post('/archives/retention', [ArchiveController::class, 'enregistrerRetention'])->name('archives.retention');
     });
 });

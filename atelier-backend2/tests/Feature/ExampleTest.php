@@ -68,7 +68,14 @@ class ExampleTest extends TestCase
     public function test_crud_etudiant(): void
     {
         $admin = User::where('role', 'administrateur')->first();
-        $donnees = ['matricule' => 'T-001', 'prenom' => 'Test', 'nom' => 'ETUDIANT', 'niveau_id' => 3, 'annee_academique_id' => 1];
+        $donnees = [
+            'matricule' => 'T-001',
+            'prenom' => 'Test',
+            'nom' => 'ETUDIANT',
+            'niveau_id' => 3,
+            'annee_academique_id' => 1,
+            'module_ids' => Module::whereHas('semestre', fn ($query) => $query->where('niveau_id', 3))->pluck('id')->all(),
+        ];
         $this->actingAs($admin)->post('/etudiants', $donnees)->assertSessionHasNoErrors();
         $e = Etudiant::where('matricule', 'T-001')->firstOrFail();
         $this->actingAs($admin)->put("/etudiants/{$e->id}", ['nom' => 'MODIFIE'] + $donnees)->assertRedirect(route('etudiants.index'));
@@ -84,6 +91,7 @@ class ExampleTest extends TestCase
         $scol = User::where('role', 'scolarite')->first();
         $module = Module::where('code', 'INF-301')->first();
         $nouveau = Etudiant::create(['matricule' => 'W-1', 'prenom' => 'Work', 'nom' => 'FLOW', 'niveau_id' => $module->semestre->niveau_id, 'annee_academique_id' => 1]);
+        $nouveau->modules()->attach($module->id, ['annee_academique_id' => 1]);
 
         // Saisie en brouillon puis soumission
         $this->actingAs($prof)->post('/notes', ['module_id' => $module->id, 'session' => 'normale', 'action' => 'brouillon',

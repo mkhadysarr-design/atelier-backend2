@@ -12,7 +12,12 @@ class Document extends Model
         'titre',
         'type',
         'chemin_fichier',
+        'chiffre',
         'ajoute_par',
+    ];
+
+    protected $casts = [
+        'chiffre' => 'boolean',
     ];
 
     public const TYPES = [

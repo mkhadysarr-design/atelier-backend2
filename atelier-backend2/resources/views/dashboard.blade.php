@@ -6,13 +6,14 @@
     <p class="text-[#4c669a] mt-1">Voici l'état de la plateforme aujourd'hui.</p>
 </div>
 
-<div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
     @foreach([
         ['groups', 'Étudiants', $stats['etudiants'], 'bg-blue-50 text-primary'],
-        ['view_module', 'Modules actifs', $stats['modules'], 'bg-purple-50 text-purple-600'],
-        ['description', 'Feuilles scannées', $stats['feuilles'], 'bg-cyan-50 text-cyan-600'],
+        ['description', 'Feuilles numérisées', $stats['feuilles'], 'bg-cyan-50 text-cyan-600'],
+        ['lock', 'Modules clôturés', $stats['modules_clotures'].' / '.$stats['modules'], 'bg-indigo-50 text-indigo-600'],
         ['pending_actions', 'Notes à valider', $stats['en_attente'], 'bg-amber-50 text-amber-600'],
         ['task_alt', 'Notes validées', $stats['validees'], 'bg-green-50 text-green-600'],
+        ['report_problem', 'Erreurs signalées', $stats['erreurs_signalees'], 'bg-red-50 text-red-600'],
     ] as [$icone, $libelle, $valeur, $couleur])
         <div class="bg-white rounded-xl border border-[#e7ebf3] p-5 flex flex-col gap-3">
             <div class="size-10 rounded-lg flex items-center justify-center {{ $couleur }}">
@@ -24,6 +25,38 @@
             </div>
         </div>
     @endforeach
+</div>
+
+{{-- Suivi temps réel des validations --}}
+@php $totalNotes = max(1, array_sum($suiviValidations)); @endphp
+<div class="bg-white rounded-xl border border-[#e7ebf3] p-6">
+    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+            <h3 class="font-bold">Suivi temps réel des validations</h3>
+            <p class="text-xs text-[#4c669a]">Progression du workflow Brouillon → Soumis → Validé → Verrouillé ({{ array_sum($suiviValidations) }} note(s))</p>
+        </div>
+        <a href="{{ route('validation.index') }}" class="text-sm font-medium text-primary hover:underline">Ouvrir la validation →</a>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+        @foreach([
+            ['brouillon', 'Brouillon', 'bg-gray-500'],
+            ['soumis', 'Soumis', 'bg-amber-500'],
+            ['valide', 'Validé', 'bg-green-600'],
+            ['rejete', 'Rejeté', 'bg-red-600'],
+            ['verrouille', 'Verrouillé', 'bg-primary'],
+        ] as [$cle, $label, $barre])
+            @php $nb = $suiviValidations[$cle] ?? 0; $pct = round($nb / $totalNotes * 100); @endphp
+            <div class="p-3 rounded-lg bg-[#f8f9fc] border border-[#e7ebf3]">
+                <div class="flex items-center justify-between text-xs mb-1.5">
+                    <span class="font-medium text-[#4c669a]">{{ $label }}</span>
+                    <span class="font-bold">{{ $nb }} ({{ $pct }}%)</span>
+                </div>
+                <div class="w-full h-1.5 bg-[#e7ebf3] rounded-full overflow-hidden">
+                    <div class="h-1.5 {{ $barre }} rounded-full" style="width: {{ $pct }}%"></div>
+                </div>
+            </div>
+        @endforeach
+    </div>
 </div>
 
 <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
@@ -84,7 +117,7 @@
             @if(in_array(auth()->user()->role, ['enseignant', 'scolarite'], true))
                 <a href="{{ route('importation.index') }}" class="flex items-center p-4 bg-primary text-white rounded-xl shadow-sm hover:bg-blue-700 transition">
                     <div class="bg-white/20 p-2.5 rounded-lg mr-3"><span class="material-symbols-outlined">add_a_photo</span></div>
-                    <div><p class="font-bold">Nouveau Scan / Upload PDF</p><p class="text-xs text-blue-100">Importer une feuille de notes</p></div>
+                    <div><p class="font-bold">Nouveau Scan / Upload PDF</p><p class="text-xs text-blue-100">Importer et analyser par OCR</p></div>
                     <span class="material-symbols-outlined ml-auto">arrow_forward</span>
                 </a>
             @endif
@@ -93,9 +126,13 @@
                 <div><p class="font-bold text-sm">Saisie des Notes</p><p class="text-xs text-[#4c669a]">Saisir ou consulter les notes</p></div>
             </a>
             @if(in_array(auth()->user()->role, ['administrateur', 'scolarite', 'chef_filiere'], true))
+                <a href="{{ route('scolarite.index') }}" class="flex items-center p-4 bg-white border border-[#e7ebf3] rounded-xl hover:border-primary/50 transition">
+                    <div class="bg-indigo-50 text-indigo-600 p-2.5 rounded-lg mr-3"><span class="material-symbols-outlined">domain</span></div>
+                    <div><p class="font-bold text-sm">Portail Scolarité</p><p class="text-xs text-[#4c669a]">Contrôle par filière et modules non clôturés</p></div>
+                </a>
                 <a href="{{ route('exports.index') }}" class="flex items-center p-4 bg-white border border-[#e7ebf3] rounded-xl hover:border-primary/50 transition">
                     <div class="bg-purple-50 text-purple-600 p-2.5 rounded-lg mr-3"><span class="material-symbols-outlined">assessment</span></div>
-                    <div><p class="font-bold text-sm">Générer Rapport</p><p class="text-xs text-[#4c669a]">Bulletins, PV et statistiques</p></div>
+                    <div><p class="font-bold text-sm">Générer Rapport</p><p class="text-xs text-[#4c669a]">Bulletins, PV, Excel et statistiques</p></div>
                 </a>
             @endif
         </div>

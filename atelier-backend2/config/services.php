@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'edusecure' => [
+        'api_key' => env('EDUSECURE_API_KEY'),
+    ],
+
 ];

@@ -11,10 +11,13 @@ class FeuilleNote extends Model
     protected $fillable = [
         'module_id', 'annee_academique_id', 'enseignant_id', 'session', 'date_examen',
         'nom_fichier', 'chemin_fichier', 'type_fichier', 'taille', 'source', 'chiffre',
-        'statut_ocr', 'texte_ocr', 'message_erreur', 'statut',
+        'statut_ocr', 'texte_ocr', 'donnees_ocr', 'message_erreur', 'statut',
     ];
 
-    protected $casts = ['date_examen' => 'date'];
+    protected $casts = [
+        'date_examen' => 'date',
+        'donnees_ocr' => 'array',
+    ];
 
     public function module()
     {

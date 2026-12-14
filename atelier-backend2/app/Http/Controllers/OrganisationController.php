@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AnneeAcademique;
 use App\Models\Departement;
 use App\Models\Document;
 use App\Models\Filiere;
@@ -10,8 +11,10 @@ use App\Models\Niveau;
 use App\Models\Semestre;
 use App\Models\User;
 use App\Support\Audit;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -45,6 +48,14 @@ class OrganisationController extends Controller
             'chefsFiliere' => User::where('role', 'chef_filiere')->where('actif', true)->orderBy('nom')->get(),
             'utilisateurs' => User::where('actif', true)->orderBy('nom')->get(),
             'documents' => Document::with('documentable', 'auteur')->latest()->get(),
+            'annees' => AnneeAcademique::orderByDesc('libelle')->get(),
+            'historiqueOrganisation' => DB::table('journal_audit')
+                ->leftJoin('users', 'users.id', '=', 'journal_audit.user_id')
+                ->whereIn('cible_type', ['Departement', 'Filiere', 'Niveau', 'Semestre', 'Module', 'Document', 'AnneeAcademique'])
+                ->select('journal_audit.*', 'users.prenom', 'users.nom')
+                ->orderByDesc('journal_audit.id')
+                ->limit(15)
+                ->get(),
             'allModules' => Module::orderBy('code')->get(),
             'module' => new Module(['coefficient' => 1, 'credits' => 3, 'statut' => 'actif']),
         ]);
@@ -56,9 +67,19 @@ class OrganisationController extends Controller
         $element = $classe::findOrFail($id);
         $this->autoriserActionElement($type, $element);
 
+        $historique = DB::table('journal_audit')
+            ->leftJoin('users', 'users.id', '=', 'journal_audit.user_id')
+            ->where('cible_type', class_basename($element))
+            ->where('cible_id', $element->getKey())
+            ->select('journal_audit.*', 'users.prenom', 'users.nom')
+            ->orderByDesc('journal_audit.id')
+            ->limit(15)
+            ->get();
+
         return view('organisation.element', [
             'type' => $type,
             'element' => $element,
+            'historique' => $historique,
             'departements' => Departement::orderBy('nom')->get(),
             'filieres' => Filiere::orderBy('nom')->get(),
             'niveaux' => Niveau::orderBy('libelle')->get(),
@@ -112,8 +133,18 @@ class OrganisationController extends Controller
     {
         $this->autoriserFiliere($module->filiere_id);
 
+        $historique = DB::table('journal_audit')
+            ->leftJoin('users', 'users.id', '=', 'journal_audit.user_id')
+            ->where('cible_type', 'Module')
+            ->where('cible_id', $module->id)
+            ->select('journal_audit.*', 'users.prenom', 'users.nom')
+            ->orderByDesc('journal_audit.id')
+            ->limit(15)
+            ->get();
+
         return view('organisation.module', [
             'module' => $module,
+            'historique' => $historique,
             'filieres' => Filiere::orderBy('nom')->get(),
             'semestres' => Semestre::with('niveau')->orderBy('code')->get(),
             'enseignants' => User::where('role', 'enseignant')->where('actif', true)->orderBy('nom')->get(),
@@ -259,28 +290,46 @@ class OrganisationController extends Controller
             $this->autoriserFiliere($filiereId);
         }
 
-        $chemin = $request->file('fichier')->store('documents', 'local');
+        $fichier = $request->file('fichier');
+        $ext = strtolower($fichier->getClientOriginalExtension() ?: 'pdf');
+        $chemin = 'documents/'.Str::random(40).".{$ext}.enc";
+        Storage::disk('local')->put($chemin, Crypt::encrypt($fichier->get()));
+
         $document = Document::create([
             'documentable_type' => $classe,
             'documentable_id' => $cible->getKey(),
             'titre' => $donnees['titre'],
             'type' => $donnees['type'],
             'chemin_fichier' => $chemin,
+            'chiffre' => true,
             'ajoute_par' => auth()->id(),
         ]);
-        Audit::log('ajout_document', $document, null, ['titre' => $document->titre, 'type' => $document->type]);
+        Audit::log('ajout_document', $document, null, ['titre' => $document->titre, 'type' => $document->type, 'chiffre' => true]);
 
-        return back()->with('success', "Le document « {$document->titre} » a été ajouté.");
+        return back()->with('success', "Le document « {$document->titre} » a été chiffré et ajouté.");
     }
 
     public function downloadDocument(Document $document)
     {
         abort_unless(Storage::disk('local')->exists($document->chemin_fichier), 404);
 
-        return Storage::disk('local')->download(
-            $document->chemin_fichier,
-            Str::slug($document->titre).'.'.pathinfo($document->chemin_fichier, PATHINFO_EXTENSION)
-        );
+        $contenu = Storage::disk('local')->get($document->chemin_fichier);
+        if ($document->chiffre) {
+            try {
+                $contenu = Crypt::decrypt($contenu);
+            } catch (DecryptException) {
+                // Fallback pour fichiers historiques non chiffrés
+            }
+        }
+
+        $nomSansEnc = preg_replace('/\.enc$/', '', $document->chemin_fichier) ?? $document->chemin_fichier;
+        $ext = pathinfo($nomSansEnc, PATHINFO_EXTENSION) ?: 'pdf';
+        $nomTelechargement = Str::slug($document->titre).'.'.$ext;
+
+        return response($contenu, 200, [
+            'Content-Type' => 'application/octet-stream',
+            'Content-Disposition' => 'attachment; filename="'.$nomTelechargement.'"',
+        ]);
     }
 
     public function destroyDocument(Document $document)
@@ -394,6 +443,71 @@ class OrganisationController extends Controller
         $element->delete();
 
         return back()->with('success', 'Élément supprimé.');
+    }
+
+    public function cloturerModule(Module $module)
+    {
+        $this->autoriserFiliere($module->filiere_id);
+
+        $avant = $module->only(['cloture']);
+        $module->update(['cloture' => ! $module->cloture]);
+        Audit::log($module->cloture ? 'cloture_module' : 'reouverture_module', $module, $avant, $module->only(['cloture']));
+
+        return back()->with('success', $module->cloture
+            ? "Le module {$module->code} a été clôturé."
+            : "Le module {$module->code} a été rouvert.");
+    }
+
+    public function storeAnnee(Request $request)
+    {
+        abort_if(auth()->user()->role === 'chef_filiere', 403);
+        $donnees = $request->validate([
+            'libelle' => 'required|string|max:20|unique:annees_academiques,libelle',
+            'date_debut' => 'required|date',
+            'date_fin' => 'required|date|after:date_debut',
+            'en_cours' => 'nullable|boolean',
+        ]);
+
+        $enCours = $request->boolean('en_cours');
+        if ($enCours) {
+            AnneeAcademique::query()->update(['en_cours' => false]);
+        }
+
+        $annee = AnneeAcademique::create([
+            'libelle' => $donnees['libelle'],
+            'date_debut' => $donnees['date_debut'],
+            'date_fin' => $donnees['date_fin'],
+            'en_cours' => $enCours,
+            'archivee' => false,
+        ]);
+        Audit::log('creation', $annee, null, $annee->toArray());
+
+        return back()->with('success', "Année académique {$annee->libelle} créée.");
+    }
+
+    public function activerAnnee(AnneeAcademique $annee)
+    {
+        abort_if(auth()->user()->role === 'chef_filiere', 403);
+        AnneeAcademique::query()->update(['en_cours' => false]);
+        $annee->update(['en_cours' => true, 'archivee' => false]);
+        Audit::log('activation_annee', $annee);
+
+        return back()->with('success', "Année académique {$annee->libelle} définie comme année en cours.");
+    }
+
+    public function archiverAnnee(AnneeAcademique $annee)
+    {
+        abort_if(auth()->user()->role === 'chef_filiere', 403);
+        if ($annee->en_cours) {
+            return back()->with('erreur', 'Activez une autre année académique avant d’archiver celle en cours.');
+        }
+
+        $annee->update(['archivee' => ! $annee->archivee]);
+        Audit::log($annee->archivee ? 'archivage_annee' : 'desarchivage_annee', $annee);
+
+        return back()->with('success', $annee->archivee
+            ? "Année académique {$annee->libelle} archivée."
+            : "Année académique {$annee->libelle} restaurée depuis les archives.");
     }
 
     private function validerModule(Request $request, ?Module $module = null): array

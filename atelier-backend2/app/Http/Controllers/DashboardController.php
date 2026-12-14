@@ -42,9 +42,21 @@ class DashboardController extends Controller
         $stats = [
             'etudiants' => $etudiantsQuery->count(),
             'modules' => $scopeModules(Module::where('statut', 'actif'))->count(),
+            'modules_clotures' => $scopeModules(Module::where('statut', 'actif')->where('cloture', true))->count(),
+            'modules_non_clotures' => $scopeModules(Module::where('statut', 'actif')->where('cloture', false))->count(),
             'feuilles' => $scopeParModule(FeuilleNote::query())->count(),
             'en_attente' => $scopeParModule(Note::where('statut', 'soumis'))->count(),
             'validees' => $scopeParModule(Note::whereIn('statut', ['valide', 'verrouille']))->count(),
+            'erreurs_signalees' => $scopeParModule(FeuilleNote::where('statut_ocr', 'erreur'))->count()
+                + $scopeParModule(Note::where('statut', 'rejete'))->count(),
+        ];
+
+        $suiviValidations = [
+            'brouillon' => $scopeParModule(Note::where('statut', 'brouillon'))->count(),
+            'soumis' => $stats['en_attente'],
+            'valide' => $scopeParModule(Note::where('statut', 'valide'))->count(),
+            'rejete' => $scopeParModule(Note::where('statut', 'rejete'))->count(),
+            'verrouille' => $scopeParModule(Note::where('statut', 'verrouille'))->count(),
         ];
 
         $octetsUtilises = (int) $scopeParModule(FeuilleNote::query())->sum('taille');
@@ -76,6 +88,6 @@ class DashboardController extends Controller
             ->when(in_array($role, ['enseignant', 'chef_filiere'], true), fn ($q) => $q->where('journal_audit.user_id', $user->id))
             ->orderByDesc('journal_audit.id')->limit(8)->get();
 
-        return view('dashboard', compact('stats', 'stockage', 'periode', 'repartition', 'alertes', 'activites'));
+        return view('dashboard', compact('stats', 'suiviValidations', 'stockage', 'periode', 'repartition', 'alertes', 'activites'));
     }
 }

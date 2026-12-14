@@ -11,6 +11,7 @@ use App\Models\Note;
 use App\Models\Semestre;
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 
 // Comptes de test + données de démonstration (L3 Génie Logiciel, S5 et S6)
 // Mot de passe de tous les comptes de test : Uahb@2026
@@ -82,6 +83,20 @@ class DemoSeeder extends Seeder
             ]);
         }
 
+        $inscriptions = [];
+        foreach ($liste as $etudiant) {
+            foreach ($mods as $module) {
+                $inscriptions[] = [
+                    'etudiant_id' => $etudiant->id,
+                    'module_id' => $module->id,
+                    'annee_academique_id' => $annee->id,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ];
+            }
+        }
+        DB::table('etudiant_module')->insertOrIgnore($inscriptions);
+
         // 4. Notes : S5 validées (bulletins imprimables), S6 en cours de validation
         mt_srand(2026);
         foreach ($liste as $i => $etudiant) {
@@ -92,11 +107,18 @@ class DemoSeeder extends Seeder
                     continue; // projet pas encore noté
                 }
                 $n = fn () => max(0, min(20, round(($niveauEtudiant + mt_rand(-30, 30) / 10) * 4) / 4));
+                $devoir = $n();
+                $tp = $n();
+                $examen = $n();
+                $statut = $estS5
+                    ? (Note::calculerMoyenne($devoir, $tp, null, $examen) >= 10 ? 'valide' : 'soumis')
+                    : ($i % 2 ? 'soumis' : 'brouillon');
+
                 Note::firstOrCreate(
                     ['etudiant_id' => $etudiant->id, 'module_id' => $module->id, 'annee_academique_id' => $annee->id, 'session' => 'normale'],
                     [
-                        'note_devoir' => $n(), 'note_tp' => $n(), 'note_examen' => $n(),
-                        'statut' => $estS5 ? 'valide' : ($i % 2 ? 'soumis' : 'brouillon'),
+                        'note_devoir' => $devoir, 'note_tp' => $tp, 'note_examen' => $examen,
+                        'statut' => $statut,
                         'saisi_par' => $users['enseignant']->id,
                     ]
                 );

@@ -29,6 +29,8 @@
             <dt class="text-[#4c669a]">Niveau</dt><dd>{{ $etudiant->niveau?->libelle ?? '—' }}</dd>
             <dt class="text-[#4c669a]">Groupe</dt><dd>{{ $etudiant->groupe ?: '—' }}</dd>
             <dt class="text-[#4c669a]">Année académique</dt><dd>{{ $etudiant->annee?->libelle ?? '—' }}</dd>
+            <dt class="text-[#4c669a]">Modules</dt>
+            <dd>{{ $etudiant->modules->where('pivot.annee_academique_id', $etudiant->annee_academique_id)->pluck('code')->join(', ') ?: '—' }}</dd>
         </dl>
     </div>
 </section>

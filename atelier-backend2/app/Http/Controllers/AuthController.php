@@ -7,6 +7,8 @@ use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class AuthController extends Controller
 {
@@ -37,6 +39,15 @@ class AuthController extends Controller
                 '2fa_expires_at' => now()->addMinutes(10)->timestamp,
             ]);
             Log::info("Code 2FA EduSecure pour {$user->email} ({$user->two_factor_methode}) : {$code}");
+            if ($user->two_factor_methode === 'email') {
+                try {
+                    Mail::raw("Votre code de vérification EduSecure est : {$code} (valable 10 minutes).", function ($message) use ($user) {
+                        $message->to($user->email)->subject('EduSecure — Code de vérification 2FA');
+                    });
+                } catch (Throwable $e) {
+                    Log::warning('Envoi email 2FA non abouti : '.$e->getMessage());
+                }
+            }
 
             return redirect()->route('login.2fa');
         }

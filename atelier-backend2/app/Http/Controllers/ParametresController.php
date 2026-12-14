@@ -5,7 +5,9 @@ namespace App\Http\Controllers;
 use App\Models\Departement;
 use App\Models\User;
 use App\Support\Audit;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -126,5 +128,88 @@ class ParametresController extends Controller
         return back()->with('success', $supprimees > 0
             ? "{$supprimees} autre(s) session(s) ont été déconnectée(s)."
             : 'Aucune autre session active trouvée.');
+    }
+
+    // Dépôt du spécimen de signature (chiffré au repos + empreinte SHA-256)
+    public function signature(Request $request)
+    {
+        $request->validate([
+            'signature' => 'required|image|mimes:png,jpg,jpeg,webp|max:1024',
+        ]);
+
+        $user = $request->user();
+        if ($user->signature_path && Storage::disk('local')->exists($user->signature_path)) {
+            Storage::disk('local')->delete($user->signature_path);
+        }
+
+        $contenu = $request->file('signature')->get();
+        $hash = hash('sha256', $contenu);
+        $chemin = "signatures/{$user->id}.enc";
+        Storage::disk('local')->put($chemin, Crypt::encrypt($contenu));
+
+        $user->update([
+            'signature_path' => $chemin,
+            'signature_hash' => $hash,
+        ]);
+        Audit::log('enregistrement_signature', $user, null, ['empreinte' => $hash]);
+
+        return back()->with('success', 'Spécimen de signature enregistré et chiffré (empreinte : '.substr($hash, 0, 12).'…).');
+    }
+
+    public function afficherSignature(User $utilisateur)
+    {
+        abort_unless(
+            $utilisateur->id === auth()->id() || auth()->user()->aRole('administrateur', 'scolarite'),
+            403
+        );
+        abort_unless($utilisateur->signature_path && Storage::disk('local')->exists($utilisateur->signature_path), 404);
+
+        $contenu = Storage::disk('local')->get($utilisateur->signature_path);
+        try {
+            $contenu = Crypt::decrypt($contenu);
+        } catch (DecryptException) {
+            // fallback
+        }
+
+        return response($contenu, 200, ['Content-Type' => 'image/png']);
+    }
+
+    // Conformité RGPD : export de portabilité des données personnelles de l'utilisateur
+    public function exporterDonneesRgpd(Request $request)
+    {
+        $user = $request->user()->load('departement');
+        $activites = DB::table('journal_audit')
+            ->where('user_id', $user->id)
+            ->orderByDesc('id')
+            ->limit(200)
+            ->get();
+
+        $payload = [
+            'export_rgpd' => [
+                'genere_le' => now()->toIso8601String(),
+                'base_legale' => 'Droit d’accès et de portabilité (RGPD)',
+            ],
+            'utilisateur' => [
+                'id' => $user->id,
+                'prenom' => $user->prenom,
+                'nom' => $user->nom,
+                'email' => $user->email,
+                'telephone' => $user->telephone,
+                'role' => $user->role,
+                'departement' => $user->departement?->nom,
+                'two_factor_active' => $user->two_factor_active,
+                'two_factor_methode' => $user->two_factor_methode,
+                'signature_empreinte' => $user->signature_hash,
+                'derniere_connexion' => $user->derniere_connexion?->toIso8601String(),
+            ],
+            'historique_activites' => $activites,
+        ];
+
+        Audit::log('export_donnees_rgpd', $user);
+
+        return response(json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), 200, [
+            'Content-Type' => 'application/json; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="mes_donnees_rgpd_'.$user->id.'.json"',
+        ]);
     }
 }

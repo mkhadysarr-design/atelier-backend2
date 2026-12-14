@@ -47,9 +47,10 @@ class ExportController extends Controller
 
         $apercu = null;
         if ($semestreApercu) {
-            $annee = AnneeAcademique::courante();
-            $etudiantApercu = Etudiant::where('niveau_id', $semestreApercu->niveau_id)
-                ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+            $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
+            $etudiantApercu = $this->etudiantsInscritsDansSemestre($semestreApercu, $annee)
                 ->orderBy('nom')->orderBy('prenom')->first();
             if ($etudiantApercu) {
                 $apercu = [
@@ -64,6 +65,8 @@ class ExportController extends Controller
             'niveaux' => $niveaux,
             'semestres' => $semestres,
             'etudiants' => $etudiants,
+            'annees' => AnneeAcademique::orderByDesc('libelle')->get(),
+            'champsDisponibles' => self::CHAMPS_DISPONIBLES,
             'apercu' => $apercu,
             'historique' => DB::table('exports')
                 ->leftJoin('users', 'users.id', '=', 'exports.user_id')
@@ -79,6 +82,7 @@ class ExportController extends Controller
             'format' => 'required|in:pdf,xlsx,csv',
             'semestre_id' => 'required|exists:semestres,id',
             'etudiant_id' => 'nullable|exists:etudiants,id',
+            'annee_academique_id' => 'nullable|exists:annees_academiques,id',
             'session' => 'nullable|in:normale,rattrapage',
             'champs' => 'nullable|array',
             'champs.*' => 'in:'.implode(',', array_keys(self::CHAMPS_DISPONIBLES)),
@@ -118,19 +122,21 @@ class ExportController extends Controller
         $semestre = Semestre::with('niveau.filiere.departement', 'modules')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
         $session = $request->input('session', 'normale');
         $champs = $this->champsActifs($request);
 
         if ($request->filled('etudiant_id')) {
-            $etudiant = Etudiant::findOrFail($request->etudiant_id);
-            if ((int) $etudiant->niveau_id !== (int) $semestre->niveau_id) {
-                return back()->with('erreur', "Cet étudiant n'est pas inscrit dans le niveau correspondant à ce semestre.");
+            $etudiant = $this->etudiantsInscritsDansSemestre($semestre, $annee)
+                ->whereKey($request->integer('etudiant_id'))->first();
+            if (! $etudiant) {
+                return back()->with('erreur', "Cet étudiant n'est inscrit à aucun module de ce semestre pour cette année.");
             }
             $etudiants = collect([$etudiant]);
         } else {
-            $etudiants = Etudiant::where('niveau_id', $semestre->niveau_id)
-                ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+            $etudiants = $this->etudiantsInscritsDansSemestre($semestre, $annee)
                 ->orderBy('nom')->orderBy('prenom')->get();
         }
 
@@ -163,11 +169,12 @@ class ExportController extends Controller
         $semestre = Semestre::with('niveau.filiere.departement', 'modules')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
         $session = $request->input('session', 'normale');
         $champs = $this->champsActifs($request);
-        $etudiants = Etudiant::where('niveau_id', $semestre->niveau_id)
-            ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+        $etudiants = $this->etudiantsInscritsDansSemestre($semestre, $annee)
             ->orderBy('nom')->orderBy('prenom')->get();
 
         if ($etudiants->isEmpty()) {
@@ -203,9 +210,10 @@ class ExportController extends Controller
         $semestre = Semestre::with('niveau.filiere.departement')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
-        $etudiants = Etudiant::where('niveau_id', $semestre->niveau_id)
-            ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
+        $etudiants = $this->etudiantsInscritsDansSemestre($semestre, $annee)
             ->orderBy('nom')->orderBy('prenom')->get();
 
         if ($etudiants->isEmpty()) {
@@ -226,10 +234,11 @@ class ExportController extends Controller
         $semestre = Semestre::with('niveau.filiere.departement', 'modules')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
         $session = $request->input('session', 'normale');
-        $etudiants = Etudiant::where('niveau_id', $semestre->niveau_id)
-            ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+        $etudiants = $this->etudiantsInscritsDansSemestre($semestre, $annee)
             ->orderBy('nom')->orderBy('prenom')->get();
 
         if ($etudiants->isEmpty()) {
@@ -291,7 +300,9 @@ class ExportController extends Controller
         $semestre = Semestre::with('modules', 'niveau.filiere')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
         $session = $request->input('session', 'normale');
         $champs = $this->champsActifs($request);
         $typeExport = in_array($request->input('type'), ['liste_etudiants', 'donnees_brutes', 'bulletin', 'releve_notes', 'pv_deliberation', 'rapport_statistique'], true)
@@ -332,7 +343,9 @@ class ExportController extends Controller
         $semestre = Semestre::with('modules', 'niveau.filiere')->findOrFail($request->semestre_id);
         $this->autoriserSemestre($semestre);
 
-        $annee = AnneeAcademique::courante();
+        $annee = $request->filled('annee_academique_id')
+            ? AnneeAcademique::find($request->integer('annee_academique_id'))
+            : AnneeAcademique::courante();
         $session = $request->input('session', 'normale');
         $champs = $this->champsActifs($request);
         $typeExport = in_array($request->input('type'), ['liste_etudiants', 'donnees_brutes', 'bulletin', 'releve_notes', 'pv_deliberation', 'rapport_statistique'], true)
@@ -426,8 +439,14 @@ class ExportController extends Controller
     // Calcule les résultats d'un étudiant pour un semestre (notes validées uniquement)
     private function bulletin(Etudiant $etudiant, Semestre $semestre, ?AnneeAcademique $annee = null, string $session = 'normale'): array
     {
+        $modulesInscrits = DB::table('etudiant_module')
+            ->where('etudiant_id', $etudiant->id)
+            ->where('annee_academique_id', $annee?->id ?? $etudiant->annee_academique_id)
+            ->pluck('module_id');
+        $modules = $semestre->modules->whereIn('id', $modulesInscrits)->values();
+
         $notes = Note::where('etudiant_id', $etudiant->id)
-            ->whereIn('module_id', $semestre->modules->pluck('id'))
+            ->whereIn('module_id', $modules->pluck('id'))
             ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
             ->when($session === 'normale', fn ($q) => $q->where('session', 'normale'))
             ->whereIn('statut', ['valide', 'verrouille'])
@@ -435,11 +454,11 @@ class ExportController extends Controller
 
         $lignes = [];
         $somme = $coefs = $credits = $creditsTotal = 0;
-        $complet = $semestre->modules->isNotEmpty();
+        $complet = $modules->isNotEmpty();
 
-        foreach ($semestre->modules as $module) {
+        foreach ($modules as $module) {
             // En session de rattrapage, on garde la meilleure note entre normale et rattrapage
-            $note = optional($notes->get($module->id))->sortByDesc('moyenne')->first();
+            $note = $notes->get($module->id, collect())->sortByDesc('moyenne')->first();
             $moyenne = $note?->moyenne !== null ? (float) $note->moyenne : null;
             $creditsTotal += $module->credits;
 
@@ -472,8 +491,7 @@ class ExportController extends Controller
     // Rang de chaque étudiant du niveau (moyenne décroissante)
     private function classement(Semestre $semestre, ?AnneeAcademique $annee = null, string $session = 'normale'): array
     {
-        $moyennes = Etudiant::where('niveau_id', $semestre->niveau_id)
-            ->when($annee, fn ($q) => $q->where('annee_academique_id', $annee->id))
+        $moyennes = $this->etudiantsInscritsDansSemestre($semestre, $annee)
             ->get()
             ->mapWithKeys(fn ($e) => [$e->id => $this->bulletin($e, $semestre, $annee, $session)['moyenne']])
             ->filter(fn ($m) => $m !== null)->sortDesc();
@@ -488,6 +506,22 @@ class ExportController extends Controller
         }
 
         return $rangs;
+    }
+
+    private function etudiantsInscritsDansSemestre(Semestre $semestre, ?AnneeAcademique $annee)
+    {
+        return Etudiant::query()
+            ->where('etudiants.niveau_id', $semestre->niveau_id)
+            ->when($annee, fn ($query) => $query->where('etudiants.annee_academique_id', $annee->id))
+            ->whereExists(function ($query) use ($semestre, $annee) {
+                $query->selectRaw('1')
+                    ->from('etudiant_module')
+                    ->join('modules', 'modules.id', '=', 'etudiant_module.module_id')
+                    ->whereColumn('etudiant_module.etudiant_id', 'etudiants.id')
+                    ->whereColumn('etudiant_module.annee_academique_id', 'etudiants.annee_academique_id')
+                    ->where('modules.semestre_id', $semestre->id)
+                    ->when($annee, fn ($query) => $query->where('etudiant_module.annee_academique_id', $annee->id));
+            });
     }
 
     private function champsActifs(Request $request): array
@@ -521,13 +555,17 @@ class ExportController extends Controller
 
     private function historique(string $type, string $format, Semestre $semestre, string $session = 'normale', ?array $champs = null): void
     {
+        $anneeId = request()->filled('annee_academique_id')
+            ? (int) request()->input('annee_academique_id')
+            : AnneeAcademique::courante()?->id;
+
         DB::table('exports')->insert([
             'user_id' => auth()->id(),
             'type' => $type,
             'format' => $format,
             'niveau_id' => $semestre->niveau_id,
             'semestre_id' => $semestre->id,
-            'annee_academique_id' => AnneeAcademique::courante()?->id,
+            'annee_academique_id' => $anneeId,
             'session' => $session,
             'champs' => $champs ? json_encode($champs, JSON_UNESCAPED_UNICODE) : null,
             'created_at' => now(),

@@ -9,6 +9,7 @@ use App\Models\Note;
 use App\Support\Audit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 // Workflow : Brouillon → Soumis → Validé → Verrouillé (ou Rejeté)
 class ValidationController extends Controller
@@ -50,11 +51,21 @@ class ValidationController extends Controller
             ->get()
             ->groupBy('cible_id');
 
+        $feuilleIds = $notes->pluck('feuille_note_id')->filter()->unique()->values();
+        $validationsFeuilles = DB::table('validations')
+            ->leftJoin('users', 'users.id', '=', 'validations.user_id')
+            ->whereIn('feuille_note_id', $feuilleIds)
+            ->select('validations.*', 'users.prenom', 'users.nom')
+            ->orderByDesc('validations.id')
+            ->get()
+            ->groupBy('feuille_note_id');
+
         return view('validation.index', [
             'notes' => $notes,
             'statut' => $statut,
             'compteurs' => $compteurs,
             'historiqueNotes' => $historiqueNotes,
+            'validationsFeuilles' => $validationsFeuilles,
             'filieres' => Filiere::when($role === 'chef_filiere', fn ($query) => $query->where('responsable_id', auth()->id()))
                 ->orderBy('nom')->get(),
             'modules' => Module::when($role === 'chef_filiere', fn ($query) => $query->whereHas('filiere', fn ($query) => $query->where('responsable_id', auth()->id())))
@@ -79,15 +90,30 @@ class ValidationController extends Controller
             'note_examen' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:20'],
         ]);
 
-        $avant = $note->only(['note_devoir', 'note_tp', 'note_cc', 'note_examen', 'moyenne']);
-        $note->update([
+        $notesApres = [
             'note_devoir' => $donnees['note_devoir'] ?? $note->note_devoir,
             'note_tp' => $donnees['note_tp'] ?? $note->note_tp,
             'note_cc' => $donnees['note_cc'] ?? $note->note_cc,
             'note_examen' => $donnees['note_examen'] ?? $note->note_examen,
+        ];
+        $moyenneApres = Note::calculerMoyenne(
+            $notesApres['note_devoir'],
+            $notesApres['note_tp'],
+            $notesApres['note_cc'],
+            $notesApres['note_examen']
+        );
+        $avant = $note->only(['note_devoir', 'note_tp', 'note_cc', 'note_examen', 'moyenne', 'statut']);
+        $statutApres = $note->session === 'normale'
+            && ($moyenneApres === null || $moyenneApres < 10)
+            && $note->statut === 'valide'
+                ? 'soumis'
+                : $note->statut;
+
+        $note->update($notesApres + [
+            'statut' => $statutApres,
             'corrige_manuellement' => true,
         ]);
-        Audit::log('rectification_validation', $note, $avant, $note->only(['note_devoir', 'note_tp', 'note_cc', 'note_examen', 'moyenne']));
+        Audit::log('rectification_validation', $note, $avant, $note->only(['note_devoir', 'note_tp', 'note_cc', 'note_examen', 'moyenne', 'statut']));
 
         return back()->with('success', "La note de {$note->etudiant?->nom_complet} a été rectifiée.");
     }
@@ -107,6 +133,15 @@ class ValidationController extends Controller
 
         if ($selection->contains(fn (Note $note) => ! $this->noteDansPerimetre($note))) {
             abort(403);
+        }
+
+        if ($request->action === 'valider' && $selection->contains(
+            fn (Note $note) => $note->session === 'normale'
+                && ($note->moyenne === null || (float) $note->moyenne < 10)
+        )) {
+            throw ValidationException::withMessages([
+                'ids' => 'Une note normale inférieure à 10/20 doit être reprise en session de rattrapage et ne peut pas être validée.',
+            ]);
         }
 
         if (in_array($request->action, ['valider', 'verrouiller'], true)
@@ -141,12 +176,15 @@ class ValidationController extends Controller
                 if ($note->feuille_note_id) {
                     $feuillesImpactees[] = (int) $note->feuille_note_id;
                     if (in_array($request->action, ['valider', 'rejeter'], true)) {
+                        $validateur = auth()->user();
                         DB::table('validations')->insert([
                             'feuille_note_id' => $note->feuille_note_id,
-                            'user_id' => auth()->id(),
+                            'user_id' => $validateur->id,
                             'etape' => $etape,
                             'decision' => $request->action === 'valider' ? 'valide' : 'rejete',
                             'commentaire' => $request->motif,
+                            'signature_verifiee' => ! empty($validateur->signature_hash),
+                            'signature_empreinte' => $validateur->signature_hash,
                             'created_at' => now(),
                             'updated_at' => now(),
                         ]);

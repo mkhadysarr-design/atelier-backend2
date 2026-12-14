@@ -42,9 +42,17 @@ class Module extends Model
         return $this->morphMany(Document::class, 'documentable');
     }
 
-    // Les étudiants du module = les étudiants du niveau du semestre
-    public function etudiants()
+    public function etudiants(?int $anneeAcademiqueId = null)
     {
-        return Etudiant::where('niveau_id', $this->semestre->niveau_id)->orderBy('nom')->orderBy('prenom');
+        $etudiants = $this->belongsToMany(Etudiant::class, 'etudiant_module')
+            ->withPivot('annee_academique_id')
+            ->orderBy('nom')
+            ->orderBy('prenom');
+
+        if ($anneeAcademiqueId !== null) {
+            $etudiants->wherePivot('annee_academique_id', $anneeAcademiqueId);
+        }
+
+        return $etudiants;
     }
 }

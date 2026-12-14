@@ -18,12 +18,15 @@
     $u = auth()->user();
     $menu = [
         ['dashboard', 'dashboard', 'Tableau de Bord', null],
+        ['scolarite.index', 'domain', 'Portail Scolarité', ['administrateur', 'scolarite', 'chef_filiere']],
         ['etudiants.index', 'groups', 'Étudiants', ['administrateur', 'scolarite']],
         ['organisation.index', 'account_tree', 'Filières & Modules', ['administrateur', 'scolarite', 'chef_filiere']],
-        ['importation.index', 'document_scanner', 'Importation / Scans', ['administrateur', 'enseignant', 'chef_filiere']],
-        ['notes.index', 'edit_note', 'Saisie des Notes', ['administrateur', 'enseignant', 'chef_filiere']],
+        ['importation.index', 'document_scanner', 'Importation / Scans', ['administrateur', 'enseignant', 'scolarite', 'chef_filiere']],
+        ['notes.index', 'edit_note', 'Saisie des Notes', ['administrateur', 'enseignant', 'scolarite', 'chef_filiere']],
         ['validation.index', 'fact_check', 'Validation des Notes', ['administrateur', 'enseignant', 'scolarite', 'chef_filiere']],
         ['exports.index', 'print', 'Bulletins & Exports', ['administrateur', 'scolarite', 'chef_filiere']],
+        ['archives.index', 'inventory_2', 'Archives & RGPD', ['administrateur', 'scolarite', 'chef_filiere']],
+        ['analyses.index', 'psychology', 'Analyses IA', ['administrateur', 'enseignant', 'scolarite', 'chef_filiere']],
         ['journal.index', 'history', "Journal d'audit", ['administrateur']],
         ['utilisateurs.index', 'manage_accounts', 'Utilisateurs', ['administrateur']],
         ['parametres', 'settings', 'Paramètres', null],

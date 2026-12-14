@@ -93,6 +93,7 @@ class CahierDeChargesVerificationTest extends TestCase
             'niveau_id' => $module->semestre->niveau_id,
             'annee_academique_id' => $annee->id,
         ]);
+        $etudiantNote->modules()->attach($module->id, ['annee_academique_id' => $annee->id]);
         $etudiantAbsent = Etudiant::create([
             'matricule' => 'PART-02',
             'prenom' => 'Mamadou',
@@ -100,6 +101,7 @@ class CahierDeChargesVerificationTest extends TestCase
             'niveau_id' => $module->semestre->niveau_id,
             'annee_academique_id' => $annee->id,
         ]);
+        $etudiantAbsent->modules()->attach($module->id, ['annee_academique_id' => $annee->id]);
 
         $this->actingAs($prof)->post(route('importation.store'), [
             'module_id' => $module->id,
@@ -161,6 +163,7 @@ class CahierDeChargesVerificationTest extends TestCase
             'niveau_id' => $module->semestre->niveau_id,
             'annee_academique_id' => $annee->id,
         ]);
+        $etudiant->modules()->attach($module->id, ['annee_academique_id' => $annee->id]);
 
         $this->actingAs($prof)->post(route('notes.store'), [
             'module_id' => $module->id,

@@ -66,4 +66,9 @@ class Note extends Model
     {
         return $this->belongsTo(Module::class);
     }
+
+    public function feuilleNote()
+    {
+        return $this->belongsTo(FeuilleNote::class);
+    }
 }
