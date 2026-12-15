@@ -67,7 +67,10 @@
                     @foreach($modules as $module)
                         @php
                             $moduleSelectionne = in_array((int) $module->id, $modulesSelectionnes, true);
-                            $moduleIndisponible = $module->statut !== 'actif' || $module->cloture;
+                            $enseignantIndisponible = ! $module->responsable
+                                || $module->responsable->role !== 'enseignant'
+                                || ! $module->responsable->actif;
+                            $moduleIndisponible = $module->statut !== 'actif' || $module->cloture || $enseignantIndisponible;
                         @endphp
                         <label data-niveau="{{ $module->semestre?->niveau_id }}"
                                class="module-option flex items-start gap-2 rounded-lg border border-[#e7ebf3] bg-white p-3 text-sm">
@@ -78,7 +81,17 @@
                                    @checked($moduleSelectionne) @disabled($moduleIndisponible)
                                    data-indisponible="{{ $moduleIndisponible ? 'true' : 'false' }}"
                                    class="mt-0.5 rounded border-[#cfd7e7] text-primary"/>
-                            <span><b>{{ $module->code }}</b> — {{ $module->intitule }} <span class="text-xs text-[#4c669a]">· {{ $module->semestre?->code }}</span>@if($moduleIndisponible) <span class="text-xs text-amber-700">(inscription historique)</span>@endif</span>
+                            <span>
+                                <b>{{ $module->code }}</b> — {{ $module->intitule }}
+                                <span class="text-xs text-[#4c669a]">· {{ $module->semestre?->code }}</span>
+                                @if($enseignantIndisponible)
+                                    <span class="text-xs text-amber-700">(enseignant actif à affecter)</span>
+                                @elseif($moduleIndisponible)
+                                    <span class="text-xs text-amber-700">(inscription historique)</span>
+                                @else
+                                    <span class="text-xs text-[#4c669a]">· {{ $module->responsable->nom_complet }}</span>
+                                @endif
+                            </span>
                         </label>
                     @endforeach
                     </div>
@@ -86,7 +99,7 @@
                 </div>
                 <span id="module-selection-count" class="text-xs text-[#4c669a]" aria-live="polite"></span>
                 @error('module_ids')<span class="text-xs text-red-600">{{ $message }}</span>@enderror
-                <span class="text-xs text-[#4c669a]">Choisissez un ou plusieurs modules actifs du niveau sélectionné. L'étudiant apparaîtra dans la saisie de notes de ces modules.</span>
+                <span class="text-xs text-[#4c669a]">Choisissez des modules du niveau sélectionné avec un enseignant actif responsable. L'étudiant apparaîtra dans sa saisie de notes.</span>
             </label>
         </div>
         <div class="flex justify-end gap-3 px-6 py-4 border-t border-[#e7ebf3] bg-[#f8f9fc] rounded-b-xl">

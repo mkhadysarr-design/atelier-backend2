@@ -148,7 +148,7 @@ class EtudiantController extends Controller
         return [
             'niveaux' => Niveau::orderBy('libelle')->get(),
             'annees' => AnneeAcademique::orderByDesc('libelle')->get(),
-            'modules' => Module::with('semestre')
+            'modules' => Module::with('semestre', 'responsable')
                 ->where(function ($query) use ($etudiant) {
                     $query->where(fn ($query) => $query->where('statut', 'actif')->where('cloture', false));
                     if ($etudiant) {
@@ -185,6 +185,7 @@ class EtudiantController extends Controller
         }
 
         $nombreValide = Module::whereIn('id', $moduleIds)
+            ->whereHas('responsable', fn ($query) => $query->where('role', 'enseignant')->where('actif', true))
             ->where(function ($query) use ($modulesDejaInscrits) {
                 $query->where(fn ($query) => $query->where('statut', 'actif')->where('cloture', false));
                 if ($modulesDejaInscrits !== []) {
@@ -196,7 +197,7 @@ class EtudiantController extends Controller
 
         if ($nombreValide !== count($moduleIds)) {
             throw ValidationException::withMessages([
-                'module_ids' => 'Tous les modules doivent appartenir au niveau sélectionné et être actifs.',
+                'module_ids' => 'Chaque module doit appartenir au niveau sélectionné et avoir un enseignant actif responsable.',
             ]);
         }
     }

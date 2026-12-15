@@ -6,11 +6,132 @@
     <p class="text-[#4c669a] mt-1">Moyenne = 40 % contrôle continu (moyenne devoir, TP, CC) + 60 % examen. Calculée automatiquement.</p>
 </div>
 
+@if($modeParEtudiant)
+<nav class="flex flex-wrap items-center gap-2" aria-label="Session de notes">
+    <span class="mr-2 text-sm font-medium text-[#4c669a]">Session :</span>
+    <a href="{{ route('notes.index', array_filter(['etudiant_id' => $etudiant?->id, 'session' => 'normale'])) }}"
+       @class(['rounded-lg px-4 py-2 text-sm font-bold', 'bg-primary text-white' => $session === 'normale', 'border border-[#cfd7e7] bg-white text-[#4c669a]' => $session !== 'normale'])>
+        Normale
+    </a>
+    <a href="{{ route('notes.index', array_filter(['etudiant_id' => $etudiant?->id, 'session' => 'rattrapage'])) }}"
+       @class(['rounded-lg px-4 py-2 text-sm font-bold', 'bg-primary text-white' => $session === 'rattrapage', 'border border-[#cfd7e7] bg-white text-[#4c669a]' => $session !== 'rattrapage'])>
+        Rattrapage
+    </a>
+</nav>
+
+@if($etudiant)
+    <a href="{{ route('notes.index', ['session' => $session]) }}" class="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline">
+        <span class="material-symbols-outlined text-[18px]">arrow_back</span> Retour à la liste des étudiants
+    </a>
+    <section class="rounded-xl border border-[#e7ebf3] bg-white p-5">
+        <h2 class="text-xl font-bold">{{ $etudiant->nom_complet }}</h2>
+        <p class="mt-1 text-sm text-[#4c669a]">Matricule {{ $etudiant->matricule }} · {{ $etudiant->niveau?->libelle }}</p>
+        <p class="mt-2 text-xs text-[#4c669a]">Tous les modules inscrits apparaissent ci-dessous. La saisie est disponible uniquement pour les modules attribués à votre compte.</p>
+    </section>
+
+    @forelse($modulesEtudiant as $moduleEtudiant)
+        @php
+            $note = $notesParModule->get($moduleEtudiant->id);
+            $peutSaisir = $modules->contains(fn ($moduleDisponible) => (int) $moduleDisponible->id === (int) $moduleEtudiant->id);
+            $bloque = $note && ! $note->modifiable();
+        @endphp
+        <section class="rounded-xl border border-[#e7ebf3] bg-white p-5">
+            <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
+                <div>
+                    <h3 class="font-bold">{{ $moduleEtudiant->code }} — {{ $moduleEtudiant->intitule }}</h3>
+                    <p class="text-xs text-[#4c669a]">{{ $moduleEtudiant->semestre?->niveau?->libelle }} · {{ $moduleEtudiant->semestre?->libelle }} · coef. {{ $moduleEtudiant->coefficient }}</p>
+                </div>
+                @if($note)
+                    <span class="rounded-full px-2 py-1 text-xs {{ \App\Models\Note::COULEURS[$note->statut] }}">{{ \App\Models\Note::STATUTS[$note->statut] }}</span>
+                @endif
+            </div>
+
+            @if($peutSaisir)
+                <form method="POST" action="{{ route('notes.store') }}" class="flex flex-col gap-4">
+                    @csrf
+                    <input type="hidden" name="module_id" value="{{ $moduleEtudiant->id }}"/>
+                    <input type="hidden" name="session" value="{{ $session }}"/>
+                    <input type="hidden" name="return_to_etudiant_id" value="{{ $etudiant->id }}"/>
+                    <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        @foreach(['devoir' => 'Devoir', 'tp' => 'TP', 'cc' => 'CC', 'examen' => 'Examen'] as $champ => $libelle)
+                            <label class="flex flex-col gap-1 text-xs font-medium text-[#4c669a]">
+                                {{ $libelle }}
+                                <input type="number" step="0.01" min="0" max="20"
+                                       name="notes[{{ $etudiant->id }}][{{ $champ }}]"
+                                       aria-label="{{ $etudiant->nom_complet }} — {{ $moduleEtudiant->code }} — {{ $libelle }}"
+                                       placeholder="0-20"
+                                       value="{{ old("notes.{$etudiant->id}.{$champ}", $note?->{'note_'.$champ}) }}"
+                                       @disabled($bloque)
+                                       class="champ border bg-white text-center disabled:bg-gray-100"/>
+                            </label>
+                        @endforeach
+                    </div>
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-t border-[#e7ebf3] pt-3">
+                        <p class="text-sm text-[#4c669a]">
+                            Moyenne :
+                            <strong>{{ $note?->moyenne !== null ? number_format($note->moyenne, 2, ',', ' ') : '—' }}</strong>
+                            @if($note?->statut === 'rejete' && $note->motif_rejet)
+                                <span class="ml-2 text-red-600">{{ $note->motif_rejet }}</span>
+                            @endif
+                        </p>
+                        @if($bloque)
+                            <span class="text-sm text-[#4c669a]">Cette note n’est plus modifiable.</span>
+                        @else
+                            <div class="flex flex-wrap gap-2">
+                                <button name="action" value="brouillon" class="h-10 rounded-lg border border-[#cfd7e7] bg-white px-4 text-sm font-medium">Enregistrer en brouillon</button>
+                                <button name="action" value="soumettre" onclick="return confirm('Soumettre cette note à validation ? Elle ne pourra plus être modifiée.')" class="h-10 rounded-lg bg-primary px-4 text-sm font-bold text-white">Soumettre à validation</button>
+                                @if($note?->modifiable())
+                                    <button type="submit" name="delete_note_id" value="{{ $note->id }}" onclick="return confirm('Supprimer cette note ?')" class="h-10 px-3 text-sm font-bold text-red-600">Supprimer</button>
+                                @endif
+                            </div>
+                        @endif
+                    </div>
+                </form>
+            @else
+                <p class="text-sm text-[#4c669a]">
+                    Responsable : {{ $moduleEtudiant->responsable?->nom_complet ?? 'Aucun enseignant affecté' }}.
+                    La saisie de ce module est réservée à son enseignant responsable.
+                </p>
+            @endif
+        </section>
+    @empty
+        <p class="rounded-xl border border-[#e7ebf3] bg-white p-5 text-sm text-[#4c669a]">Aucun module enregistré pour cet étudiant pendant l’année académique en cours.</p>
+    @endforelse
+@else
+    <section class="rounded-xl border border-[#e7ebf3] bg-white p-5">
+        <h2 class="font-bold">Choisir un étudiant</h2>
+        <p class="mt-1 text-sm text-[#4c669a]">Ouvre un étudiant pour voir ses modules inscrits et saisir les notes correspondantes.</p>
+        @if($etudiants->isNotEmpty())
+            <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                @foreach($etudiants as $e)
+                    <article class="rounded-xl border border-[#e7ebf3] p-4">
+                        <a href="{{ route('notes.index', ['etudiant_id' => $e->id, 'session' => $session]) }}"
+                           class="font-bold text-[#0d121b] hover:text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                            {{ $e->nom_complet }}
+                        </a>
+                        <p class="mt-1 text-xs text-[#4c669a]">Matricule {{ $e->matricule }}</p>
+                        <p class="mt-2 text-xs text-[#4c669a]">{{ $e->modules->pluck('code')->join(' · ') }}</p>
+                        <a href="{{ route('notes.index', ['etudiant_id' => $e->id, 'session' => $session]) }}"
+                           class="mt-3 inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+                            Voir ses modules et saisir les notes
+                        </a>
+                    </article>
+                @endforeach
+            </div>
+        @elseif($modules->isEmpty())
+            <p class="mt-4 text-sm text-[#4c669a]">Aucun module actif ne vous est attribué.</p>
+        @else
+            <p class="mt-4 text-sm text-[#4c669a]">Aucun étudiant inscrit à vos modules pour cette année académique.</p>
+        @endif
+    </section>
+@endif
+
+@else
 <section class="bg-white rounded-xl border border-[#e7ebf3] p-4" aria-labelledby="choix-modules">
     <div class="flex flex-wrap items-end justify-between gap-3 mb-4">
         <div>
             <h2 id="choix-modules" class="font-bold">Choisir un module</h2>
-            <p class="text-xs text-[#4c669a]">{{ $modules->count() }} module(s) disponible(s) — cliquez pour ouvrir la saisie.</p>
+            <p class="text-xs text-[#4c669a]">Choisissez un module puis cliquez sur « Saisir les notes » pour afficher la liste des étudiants.</p>
         </div>
         @if($modules->count() > 3)
             <label class="flex flex-col gap-1 w-full sm:w-64">
@@ -23,19 +144,23 @@
         <div id="module-choice-list" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
             @foreach($modules as $m)
                 @php $moduleSelectionne = $module?->id === $m->id; @endphp
-                <a href="{{ route('notes.index', ['module_id' => $m->id, 'session' => $session]) }}"
-                   data-module-choice="{{ strtolower($m->code.' '.$m->intitule.' '.$m->semestre?->niveau?->code.' '.$m->semestre?->code) }}"
-                   aria-current="{{ $moduleSelectionne ? 'page' : 'false' }}"
-                   class="rounded-xl border p-4 transition hover:border-primary hover:bg-blue-50 {{ $moduleSelectionne ? 'border-primary bg-blue-50 ring-1 ring-primary' : 'border-[#e7ebf3] bg-white' }}">
+                <article data-module-choice="{{ strtolower($m->code.' '.$m->intitule.' '.$m->semestre?->niveau?->code.' '.$m->semestre?->code) }}"
+                         class="rounded-xl border p-4 transition hover:border-primary hover:bg-blue-50 {{ $moduleSelectionne ? 'border-primary bg-blue-50 ring-1 ring-primary' : 'border-[#e7ebf3] bg-white' }}">
                     <div class="flex items-center justify-between gap-2">
                         <span class="font-bold text-primary">{{ $m->code }}</span>
                         @if($moduleSelectionne)
-                            <span class="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white">Sélectionné</span>
+                            <span class="rounded-full bg-primary px-2 py-0.5 text-[11px] font-bold text-white">Saisie ouverte</span>
                         @endif
                     </div>
                     <p class="mt-1 text-sm font-medium text-[#0d121b]">{{ $m->intitule }}</p>
                     <p class="mt-2 text-xs text-[#4c669a]">{{ $m->semestre?->niveau?->code }} · {{ $m->semestre?->code }}</p>
-                </a>
+                    <a href="{{ route('notes.index', ['module_id' => $m->id, 'session' => $session]) }}"
+                       aria-current="{{ $moduleSelectionne ? 'page' : 'false' }}"
+                       class="mt-3 inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                        <span class="material-symbols-outlined text-[16px]">edit_note</span>
+                        Saisir les notes
+                    </a>
+                </article>
             @endforeach
         </div>
         <p id="module-search-empty" hidden class="py-4 text-center text-sm text-[#4c669a]">Aucun module ne correspond à cette recherche.</p>
@@ -66,6 +191,7 @@
         <div>
             <h3 class="font-bold">{{ $module->code }} — {{ $module->intitule }}</h3>
             <p class="text-xs text-[#4c669a]">{{ $module->semestre->niveau->libelle }} · {{ $module->semestre->libelle }} · coef. {{ $module->coefficient }} · {{ $lignes->count() }} étudiant(s)</p>
+            <p class="mt-1 text-xs text-[#4c669a]">Saisissez une note dans les cases du tableau, puis enregistrez en brouillon ou soumettez à validation.</p>
         </div>
         <label class="flex flex-wrap items-center gap-2 text-sm">Feuille scannée :
             <select name="feuille_note_id" class="champ !h-9">
@@ -114,8 +240,10 @@
                 @foreach(['devoir', 'tp', 'cc', 'examen'] as $champ)
                     <td class="px-2 py-2 text-center">
                         <input type="number" step="0.01" min="0" max="20" name="notes[{{ $e->id }}][{{ $champ }}]"
+                               aria-label="{{ $e->nom_complet }} — {{ ucfirst($champ) }}"
+                               placeholder="0-20"
                                value="{{ old("notes.{$e->id}.{$champ}", $n?->{'note_'.$champ} ?? ($ocr[$champ] ?? null)) }}" @disabled($bloque)
-                               class="w-20 h-9 text-center rounded-lg border-[#cfd7e7] text-sm disabled:bg-gray-100"/>
+                               class="w-20 h-9 text-center rounded-lg border border-[#cfd7e7] bg-white text-sm placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-gray-100"/>
                     </td>
                 @endforeach
                 <td class="px-4 py-2 text-center font-bold {{ $n?->moyenne !== null && $n->moyenne < 10 ? 'text-red-600' : '' }}">{{ $n?->moyenne !== null ? number_format($n->moyenne, 2, ',', ' ') : '—' }}</td>
@@ -177,5 +305,6 @@
         emptySearch.hidden = visibles > 0;
     });
 </script>
+@endif
 @endif
 @endsection

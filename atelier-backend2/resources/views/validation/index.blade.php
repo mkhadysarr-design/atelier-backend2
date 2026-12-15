@@ -33,6 +33,9 @@
         @if(auth()->user()->role === 'administrateur')
             <p class="text-sm text-[#4c669a]">Consultation en lecture seule : le compte administrateur technique ne peut pas modifier les notes.</p>
         @else
+            @if(auth()->user()->role === 'enseignant')
+                <p class="w-full text-sm text-amber-700">Une note que vous avez saisie doit être validée par le chef de filière ou la Scolarité. Elle ne peut pas être validée par son auteur.</p>
+            @endif
             <span class="text-sm font-bold">Action sur la sélection :</span>
             <button name="action" value="valider" class="h-9 px-4 rounded-lg bg-green-600 text-white text-sm font-bold flex items-center gap-1"><span class="material-symbols-outlined text-[18px]">done_all</span>Valider</button>
             <input name="motif" placeholder="Motif du rejet (obligatoire)" class="champ !h-9 w-56"/>
@@ -52,9 +55,10 @@
                 $hist = $historiqueNotes->get($n->id, collect());
                 $etapes = $n->feuille_note_id ? $validationsFeuilles->get($n->feuille_note_id, collect()) : collect();
                 $rattrapageRequis = $n->session === 'normale' && ($n->moyenne === null || $n->moyenne < 10);
+                $saisieParUtilisateur = (int) $n->saisi_par === (int) auth()->id();
             @endphp
             <tr class="border-t border-[#e7ebf3] align-top">
-                <td class="px-4 py-3"><input type="checkbox" name="ids[]" value="{{ $n->id }}" @disabled($rattrapageRequis || auth()->user()->role === 'administrateur') class="choix rounded border-[#cfd7e7]"/></td>
+                <td class="px-4 py-3"><input type="checkbox" name="ids[]" value="{{ $n->id }}" @disabled($rattrapageRequis || $saisieParUtilisateur || auth()->user()->role === 'administrateur') class="choix rounded border-[#cfd7e7]"/></td>
                 <td class="px-4 py-3"><p class="font-medium">{{ $n->etudiant?->nom_complet }}</p><p class="text-xs text-[#4c669a]">{{ $n->etudiant?->matricule }} · {{ ucfirst($n->session) }}</p></td>
                 <td class="px-4 py-3">{{ $n->module?->code }}</td>
                 @foreach(['note_devoir', 'note_tp', 'note_cc', 'note_examen'] as $c)
@@ -65,6 +69,9 @@
                     <span class="px-2 py-1 rounded-full text-xs {{ \App\Models\Note::COULEURS[$n->statut] }}">{{ \App\Models\Note::STATUTS[$n->statut] }}</span>
                     @if($rattrapageRequis)
                         <p class="mt-1 text-xs font-semibold text-red-600">Rattrapage requis · validation normale impossible</p>
+                    @endif
+                    @if($saisieParUtilisateur && auth()->user()->role !== 'administrateur')
+                        <p class="mt-1 text-xs font-semibold text-amber-700">Saisie par vous · validation par un autre responsable requise.</p>
                     @endif
                     @if($n->motif_rejet && $n->statut === 'rejete')<p class="text-xs text-red-600 mt-1">{{ $n->motif_rejet }}</p>@endif
                     @if($etapes->isNotEmpty())

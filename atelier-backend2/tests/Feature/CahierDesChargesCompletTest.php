@@ -275,6 +275,102 @@ class CahierDesChargesCompletTest extends TestCase
         $this->assertDatabaseHas('notes', ['id' => $soumise->id]);
     }
 
+    public function test_student_cannot_be_enrolled_in_a_module_without_an_active_teacher(): void
+    {
+        $admin = User::where('role', 'administrateur')->firstOrFail();
+        $module = Module::firstOrFail();
+        $module->update(['responsable_id' => null]);
+
+        $this->actingAs($admin)->post(route('etudiants.store'), [
+            'matricule' => 'SANS-PROF-001',
+            'prenom' => 'Awa',
+            'nom' => 'DIOP',
+            'niveau_id' => $module->semestre->niveau_id,
+            'annee_academique_id' => AnneeAcademique::courante()->id,
+            'module_ids' => [$module->id],
+        ])->assertSessionHasErrors('module_ids');
+
+        $this->assertDatabaseMissing('etudiants', ['matricule' => 'SANS-PROF-001']);
+    }
+
+    public function test_teacher_can_open_a_student_and_see_its_assigned_module_notes(): void
+    {
+        $teacher = User::create([
+            'prenom' => 'Khady',
+            'nom' => 'ENSEIGNANTE',
+            'email' => 'khady.notes@uahb.sn',
+            'role' => 'enseignant',
+            'password' => 'MotDePasse123',
+            'actif' => true,
+        ]);
+        $module = Module::where('code', 'INF-301')->firstOrFail();
+        $module->update(['responsable_id' => $teacher->id]);
+        $student = $module->etudiants(AnneeAcademique::courante()->id)->firstOrFail();
+
+        $this->actingAs($teacher)->get(route('notes.index'))
+            ->assertOk()
+            ->assertSee($student->nom_complet)
+            ->assertSee('Voir ses modules et saisir les notes')
+            ->assertSee('href="'.e(route('notes.index', ['etudiant_id' => $student->id, 'session' => 'normale'])).'"', false);
+
+        $this->actingAs($teacher)->get(route('notes.index', ['etudiant_id' => $student->id]))
+            ->assertOk()
+            ->assertSee($module->code)
+            ->assertSee('name="notes['.$student->id.'][devoir]"', false);
+    }
+
+    public function test_teacher_can_choose_student_module_and_save_its_grade(): void
+    {
+        $teacher = User::create([
+            'prenom' => 'Enseignant',
+            'nom' => 'TEST',
+            'email' => 'enseignant.modules@uahb.sn',
+            'role' => 'enseignant',
+            'password' => 'MotDePasse123',
+            'actif' => true,
+        ]);
+        $annee = AnneeAcademique::courante();
+        $modules = Module::whereIn('code', ['INF-301', 'INF-302'])->orderBy('code')->get();
+        $modules->each(fn (Module $module) => $module->update(['responsable_id' => $teacher->id]));
+        $student = Etudiant::create([
+            'matricule' => 'MULTI-MOD-001',
+            'prenom' => 'Awa',
+            'nom' => 'DIOP',
+            'niveau_id' => $modules->first()->semestre->niveau_id,
+            'annee_academique_id' => $annee->id,
+        ]);
+        $student->modules()->attach($modules->mapWithKeys(fn (Module $module) => [
+            $module->id => ['annee_academique_id' => $annee->id],
+        ])->all());
+
+        $this->actingAs($teacher)->get(route('notes.index'))
+            ->assertOk()
+            ->assertSee($student->nom_complet);
+
+        $this->actingAs($teacher)->get(route('notes.index', ['etudiant_id' => $student->id]))
+            ->assertOk()
+            ->assertSee($modules[0]->code)
+            ->assertSee($modules[1]->code)
+            ->assertSee('name="notes['.$student->id.'][devoir]"', false)
+            ->assertSee('name="module_id" value="'.$modules[0]->id.'"', false)
+            ->assertSee('name="module_id" value="'.$modules[1]->id.'"', false);
+
+        $this->actingAs($teacher)->post(route('notes.store'), [
+            'module_id' => $modules[1]->id,
+            'session' => 'normale',
+            'return_to_etudiant_id' => $student->id,
+            'action' => 'brouillon',
+            'notes' => [$student->id => ['devoir' => '12', 'tp' => '13', 'cc' => '', 'examen' => '14']],
+        ])->assertRedirect(route('notes.index', ['etudiant_id' => $student->id, 'session' => 'normale']));
+
+        $this->assertDatabaseHas('notes', [
+            'etudiant_id' => $student->id,
+            'module_id' => $modules[1]->id,
+            'note_devoir' => 12,
+            'statut' => 'brouillon',
+        ]);
+    }
+
     public function test_normal_low_grade_requires_retake_and_bulletin_handles_missing_module_grades(): void
     {
         $admin = User::where('role', 'administrateur')->firstOrFail();

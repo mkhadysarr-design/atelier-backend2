@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\AnneeAcademique;
+use App\Models\Etudiant;
 use App\Models\FeuilleNote;
 use App\Models\Module;
 use App\Models\Note;
@@ -37,8 +38,45 @@ class NoteController extends Controller
             : 'normale';
         $annee = AnneeAcademique::courante();
         $lignes = collect();
+        $etudiants = collect();
+        $etudiant = null;
+        $modulesEtudiant = collect();
+        $notesParModule = collect();
         $feuilles = collect();
         $feuilleActive = null;
+        $modeParEtudiant = $role === 'enseignant' && ! $moduleId;
+
+        if ($modeParEtudiant) {
+            abort_unless($annee, 409, 'Aucune année académique n’est configurée.');
+
+            $moduleIds = $modules->modelKeys();
+            if ($request->filled('etudiant_id')) {
+                $etudiant = Etudiant::where('annee_academique_id', $annee->id)
+                    ->with(['modules' => fn ($query) => $query
+                        ->wherePivot('annee_academique_id', $annee->id)
+                        ->with('semestre.niveau', 'responsable')
+                        ->orderBy('modules.code')])
+                    ->findOrFail($request->integer('etudiant_id'));
+
+                abort_unless($etudiant->modules->contains(fn (Module $module) => $modules->contains('id', $module->id)), 404);
+                $modulesEtudiant = $etudiant->modules;
+                $notesParModule = Note::where('etudiant_id', $etudiant->id)
+                    ->where('annee_academique_id', $annee->id)
+                    ->where('session', $session)
+                    ->whereIn('module_id', $moduleIds)->get()->keyBy('module_id');
+            } elseif ($moduleIds !== []) {
+                $etudiants = Etudiant::query()
+                    ->where('annee_academique_id', $annee->id)
+                    ->whereHas('modules', fn ($query) => $query
+                        ->whereIn('modules.id', $moduleIds)
+                        ->where('etudiant_module.annee_academique_id', $annee->id))
+                    ->with(['modules' => fn ($query) => $query
+                        ->whereIn('modules.id', $moduleIds)
+                        ->wherePivot('annee_academique_id', $annee->id)
+                        ->orderBy('modules.code')])
+                    ->orderBy('nom')->orderBy('prenom')->get();
+            }
+        }
 
         if ($module) {
             abort_unless($annee, 409, 'Aucune année académique n’est configurée.');
@@ -63,7 +101,19 @@ class NoteController extends Controller
                 ]);
         }
 
-        return view('notes.index', compact('modules', 'module', 'session', 'lignes', 'feuilles', 'feuilleActive'));
+        return view('notes.index', compact(
+            'modules',
+            'module',
+            'session',
+            'lignes',
+            'modeParEtudiant',
+            'etudiants',
+            'etudiant',
+            'modulesEtudiant',
+            'notesParModule',
+            'feuilles',
+            'feuilleActive'
+        ));
     }
 
     public function store(Request $request)
@@ -72,6 +122,7 @@ class NoteController extends Controller
             'module_id' => 'required|exists:modules,id',
             'session' => 'required|in:normale,rattrapage',
             'delete_note_id' => 'nullable|integer|exists:notes,id',
+            'return_to_etudiant_id' => 'nullable|integer|exists:etudiants,id',
         ]);
 
         $module = Module::with('semestre')->whereKey($request->module_id)
@@ -108,7 +159,11 @@ class NoteController extends Controller
                 }
             });
 
-            return redirect()->route('notes.index', ['module_id' => $module->id, 'session' => $request->session])
+            $destination = $request->filled('return_to_etudiant_id')
+                ? route('notes.index', ['etudiant_id' => $request->return_to_etudiant_id, 'session' => $request->session])
+                : route('notes.index', ['module_id' => $module->id, 'session' => $request->session]);
+
+            return redirect($destination)
                 ->with('success', "La note de {$note->etudiant?->nom_complet} a été supprimée.");
         }
 
@@ -212,7 +267,11 @@ class NoteController extends Controller
             }
         });
 
-        return redirect()->route('notes.index', ['module_id' => $request->module_id, 'session' => $request->session])
+        $destination = $request->filled('return_to_etudiant_id')
+            ? route('notes.index', ['etudiant_id' => $request->return_to_etudiant_id, 'session' => $request->session])
+            : route('notes.index', ['module_id' => $request->module_id, 'session' => $request->session]);
+
+        return redirect($destination)
             ->with('success', ($soumettre ? "$nb note(s) enregistrée(s) et soumise(s) à validation." : "$nb note(s) enregistrée(s) en brouillon.")
                 .($ignorees ? " $ignorees note(s) non modifiable(s) ignorée(s)." : ''));
     }

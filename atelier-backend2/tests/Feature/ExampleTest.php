@@ -111,7 +111,11 @@ class ExampleTest extends TestCase
         $this->assertSame('soumis', $note->fresh()->statut);
 
         // Le responsable du module peut consulter les notes, mais pas valider ses propres saisies.
-        $this->actingAs($prof)->get('/validation')->assertOk()->assertSee('W-1');
+        $this->actingAs($prof)->get('/validation')
+            ->assertOk()
+            ->assertSee('W-1')
+            ->assertSee('validée par le chef de filière ou la Scolarité')
+            ->assertSee('value="'.$note->id.'" disabled', false);
         $this->actingAs($prof)->post('/validation', ['ids' => [$note->id], 'action' => 'valider'])->assertForbidden();
 
         // Rejet sans motif refusé, puis validation et verrouillage

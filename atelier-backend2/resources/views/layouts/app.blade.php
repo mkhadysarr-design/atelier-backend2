@@ -57,13 +57,6 @@
             @endforeach
         </nav>
     </div>
-    <form method="POST" action="{{ route('logout') }}" class="shrink-0">
-        @csrf
-        <button class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#e73908] hover:bg-red-50">
-            <span class="material-symbols-outlined text-[22px]">logout</span>
-            <span class="text-sm font-medium">Déconnexion</span>
-        </button>
-    </form>
 </aside>
 
 <main class="flex flex-col flex-1 min-w-0">
@@ -101,10 +94,11 @@
                 </div>
             </details>
 
-            <form method="POST" action="{{ route('logout') }}" class="md:hidden">
+            <form method="POST" action="{{ route('logout') }}" class="shrink-0">
                 @csrf
-                <button type="submit" aria-label="Déconnexion" title="Déconnexion" class="flex size-10 items-center justify-center rounded-full text-[#e73908] hover:bg-red-50">
+                <button type="submit" aria-label="Déconnexion" title="Déconnexion" class="flex h-10 items-center justify-center gap-2 rounded-lg px-2 sm:px-3 text-[#e73908] hover:bg-red-50">
                     <span class="material-symbols-outlined text-[22px]">logout</span>
+                    <span class="hidden text-sm font-medium sm:inline">Déconnexion</span>
                 </button>
             </form>
 
