@@ -65,6 +65,43 @@ class ExampleTest extends TestCase
         $this->actingAs($admin)->get("/exports/pv?semestre_id={$s5->id}")->assertSee('PROCÈS-VERBAL')->assertSee('Taux de réussite');
     }
 
+    public function test_bulletin_mentions_and_jury_decision_follow_weighted_average(): void
+    {
+        $admin = User::where('role', 'administrateur')->firstOrFail();
+        $student = Etudiant::firstOrFail();
+        $semester = Semestre::where('code', 'S5')->firstOrFail();
+        $moduleIds = $semester->modules()->pluck('modules.id');
+
+        foreach ([
+            [9.99, 'Insuffisant', 'Ajourné(e)'],
+            [10, 'Passable', 'Admis(e)'],
+            [12, 'Assez bien', 'Admis(e)'],
+            [14, 'Bien', 'Admis(e)'],
+            [16, 'Très bien', 'Admis(e)'],
+            [18, 'Excellent', 'Admis(e)'],
+        ] as [$average, $mention, $decision]) {
+            Note::where('etudiant_id', $student->id)
+                ->whereIn('module_id', $moduleIds)
+                ->update([
+                    'note_devoir' => $average,
+                    'note_tp' => $average,
+                    'note_cc' => $average,
+                    'note_examen' => $average,
+                    'moyenne' => $average,
+                    'statut' => 'valide',
+                ]);
+
+            $this->actingAs($admin)
+                ->get(route('exports.bulletins', [
+                    'semestre_id' => $semester->id,
+                    'etudiant_id' => $student->id,
+                ]))
+                ->assertOk()
+                ->assertSee($mention)
+                ->assertSee($decision);
+        }
+    }
+
     public function test_crud_etudiant(): void
     {
         $admin = User::where('role', 'administrateur')->first();

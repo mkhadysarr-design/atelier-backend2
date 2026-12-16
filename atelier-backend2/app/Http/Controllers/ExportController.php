@@ -475,7 +475,7 @@ class ExportController extends Controller
         }
 
         $moyenneGenerale = $coefs ? round($somme / $coefs, 2) : null;
-        $decision = (! $complet || $moyenneGenerale === null) ? 'En attente' : ($moyenneGenerale >= 10 ? 'Admis(e)' : 'Ajourné(e)');
+        $decision = $this->decisionJury($complet, $moyenneGenerale);
 
         return [
             'etudiant' => $etudiant,
@@ -544,13 +544,23 @@ class ExportController extends Controller
     private function mention(?float $moyenne): string
     {
         return match (true) {
-            $moyenne === null => '—',
+            $moyenne === null => 'En attente',
+            $moyenne >= 18 => 'Excellent',
             $moyenne >= 16 => 'Très bien',
             $moyenne >= 14 => 'Bien',
             $moyenne >= 12 => 'Assez bien',
             $moyenne >= 10 => 'Passable',
-            default => '—',
+            default => 'Insuffisant',
         };
+    }
+
+    private function decisionJury(bool $complet, ?float $moyenne): string
+    {
+        if (! $complet || $moyenne === null) {
+            return 'En attente';
+        }
+
+        return $moyenne >= 10 ? 'Admis(e)' : 'Ajourné(e)';
     }
 
     private function historique(string $type, string $format, Semestre $semestre, string $session = 'normale', ?array $champs = null): void

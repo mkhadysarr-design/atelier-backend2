@@ -116,6 +116,7 @@
             </table>
             <div class="mt-3 pt-3 border-t border-[#e7ebf3] flex flex-wrap justify-between text-xs">
                 <span>Moyenne générale : <b>{{ $apercu['bulletin']['moyenne'] !== null ? number_format($apercu['bulletin']['moyenne'], 2, ',', '').'/20' : '—' }}</b></span>
+                <span>Mention : <b>{{ $apercu['bulletin']['mention'] }}</b></span>
                 <span>Crédits : <b>{{ $apercu['bulletin']['credits'] }}/{{ $apercu['bulletin']['credits_total'] }}</b></span>
                 <span>Décision : <b>{{ $apercu['bulletin']['decision'] }}</b></span>
             </div>
